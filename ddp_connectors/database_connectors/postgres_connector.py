@@ -58,6 +58,10 @@ class PostgresConnector(SqlConnector):
         )
         return f'"{normalized.replace(chr(34), chr(34) * 2)}"'
 
+    def _ident(self, name) -> str:
+        """An identifier quoted exactly as given, with embedded double quotes escaped."""
+        return self._quote_identifier(name, preserve_exact=True)
+
     def _qualify_table_sql(self, table_name: str, schema: Optional[str] = None) -> str:
         resolved_schema, resolved_table = self.resolve_schema_and_table(table_name, schema)
         if resolved_schema:
@@ -456,7 +460,7 @@ class PostgresConnector(SqlConnector):
                         continue
                         
                     # Build PostgreSQL JSONB path expression: "root_col"->'p1'->>'lastPart'
-                    col_expr = f'"{root_col}"'
+                    col_expr = self._ident(root_col)
                     for i, part in enumerate(json_parts):
                         col_expr += f"->>'{part}'" if i == len(json_parts) - 1 else f"->'{part}'"
                 else:
@@ -833,7 +837,7 @@ class PostgresConnector(SqlConnector):
         conn = self.get_connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema_name}";')
+            cursor.execute(f'CREATE SCHEMA IF NOT EXISTS {self._ident(schema_name)};')
             conn.commit()
             logger.info(f"Schema {schema_name} created or already exists.")
         except Exception as e:
@@ -1067,7 +1071,7 @@ class PostgresConnector(SqlConnector):
         create_stmt, index_stmt = self.build_create_table_statement(table_name, schema_name, columns)
 
         # Inject composite PRIMARY KEY before closing ');'
-        pk_sql = f'PRIMARY KEY ("{partition_key}", "{partition_column}")'
+        pk_sql = f'PRIMARY KEY ({self._ident(partition_key)}, {self._ident(partition_column)})'
         create_stmt = re.sub(
             r"\n\);\s*$",
             f"\n,  {pk_sql}\n);",
@@ -1077,7 +1081,7 @@ class PostgresConnector(SqlConnector):
         # Transform the ending ");" into ") PARTITION BY ...;"
         create_stmt = re.sub(
             r"\n\);\s*$",
-            f'\n) PARTITION BY {method} ("{partition_column}");',
+            f'\n) PARTITION BY {method} ({self._ident(partition_column)});',
             create_stmt,
         )
 
@@ -1093,8 +1097,8 @@ class PostgresConnector(SqlConnector):
 
         default_table = f"{parent_table}__p_default".lower()
         sql_txt = (
-            f'CREATE TABLE IF NOT EXISTS "{schema_name}"."{default_table}" '
-            f'PARTITION OF "{schema_name}"."{parent_table}" DEFAULT;'
+            f'CREATE TABLE IF NOT EXISTS {self._ident(schema_name)}.{self._ident(default_table)} '
+            f'PARTITION OF {self._ident(schema_name)}.{self._ident(parent_table)} DEFAULT;'
         )
 
         conn = self.get_connection()
@@ -1153,8 +1157,8 @@ class PostgresConnector(SqlConnector):
                 part_table = self._partition_table_name(parent_table, partition_column, str(label))
 
                 create_part_sql = (
-                    f'CREATE TABLE IF NOT EXISTS "{schema_name}"."{part_table}" '
-                    f'PARTITION OF "{schema_name}"."{parent_table}" '
+                    f'CREATE TABLE IF NOT EXISTS {self._ident(schema_name)}.{self._ident(part_table)} '
+                    f'PARTITION OF {self._ident(schema_name)}.{self._ident(parent_table)} '
                     f"FOR VALUES FROM ('{start.isoformat()}') TO ('{end.isoformat()}');"
                 )
                 cur.execute(create_part_sql)
@@ -1194,7 +1198,7 @@ class PostgresConnector(SqlConnector):
                 index_keys.append(col_name)
 
             # Build column definition
-            col_def_parts = [f'"{col_name}"', col_type_str]
+            col_def_parts = [self._ident(col_name), col_type_str]
 
             if not nullable:
                 col_def_parts.append("NOT NULL")
@@ -1202,7 +1206,7 @@ class PostgresConnector(SqlConnector):
             column_defs.append(" ".join(col_def_parts))
 
             if is_pk:
-                primary_keys.append(f'"{col_name}"')
+                primary_keys.append(self._ident(col_name))
 
         # Append primary key constraint
         if primary_keys:
@@ -1210,13 +1214,13 @@ class PostgresConnector(SqlConnector):
             column_defs.append(pk_def)
 
         columns_sql = ",\n  ".join(column_defs)
-        create_stmt = f'CREATE TABLE IF NOT EXISTS "{schema_name}"."{table_name}" (\n  {columns_sql}\n);'
+        create_stmt = f'CREATE TABLE IF NOT EXISTS {self._ident(schema_name)}.{self._ident(table_name)} (\n  {columns_sql}\n);'
         index_stmt = None
         if index_keys:
             index_statements = [
                 (
-                    f'CREATE INDEX IF NOT EXISTS "idx_{schema_name}_{table_name}_{col}" '
-                    f'ON "{schema_name}"."{table_name}" ("{col}")'
+                    f'CREATE INDEX IF NOT EXISTS {self._ident(f"idx_{schema_name}_{table_name}_{col}")} '
+                    f'ON {self._ident(schema_name)}.{self._ident(table_name)} ({self._ident(col)})'
                 )
                 for col in index_keys
             ]
@@ -1389,7 +1393,7 @@ class PostgresConnector(SqlConnector):
         conn = None
         cursor = None
         use_schema = schema or self.schema
-        qualified_table = f'"{use_schema}"."{table_name}"'
+        qualified_table = f'{self._ident(use_schema)}.{self._ident(table_name)}'
 
         try:
             conn = self.get_connection()
@@ -1400,12 +1404,12 @@ class PostgresConnector(SqlConnector):
 
                 if create:
                     sql = (
-                        f'CREATE INDEX IF NOT EXISTS "{index_name}" '
-                        f'ON {qualified_table} ("{col}");'
+                        f'CREATE INDEX IF NOT EXISTS {self._ident(index_name)} '
+                        f'ON {qualified_table} ({self._ident(col)});'
                     )
                     action = "Created or verified"
                 else:
-                    sql = f'DROP INDEX IF EXISTS "{use_schema}"."{index_name}";'
+                    sql = f'DROP INDEX IF EXISTS {self._ident(use_schema)}.{self._ident(index_name)};'
                     action = "Dropped"
 
                 cursor.execute(sql)
@@ -1439,7 +1443,7 @@ class PostgresConnector(SqlConnector):
         :return: (response_dict, status_code)
         """
         use_schema = schema or self.schema
-        qualified_table = f'"{use_schema}"."{table_name}"'
+        qualified_table = f'{self._ident(use_schema)}.{self._ident(table_name)}'
         constraint_name = f"pk_{use_schema}_{table_name}"
 
         if create and not columns:
@@ -1466,7 +1470,7 @@ class PostgresConnector(SqlConnector):
             for existing_constraint in constraints:
                 drop_sql = (
                     f'ALTER TABLE {qualified_table} '
-                    f'DROP CONSTRAINT IF EXISTS "{existing_constraint}";'
+                    f'DROP CONSTRAINT IF EXISTS {self._ident(existing_constraint)};'
                 )
                 cursor.execute(drop_sql)
                 logger.info(f"Dropped primary key constraint: {existing_constraint}")
@@ -1478,10 +1482,10 @@ class PostgresConnector(SqlConnector):
 
             if create:
                 _drop_existing_constraints()
-                columns_list = ", ".join(f'"{col}"' for col in columns)
+                columns_list = ", ".join(self._ident(col) for col in columns)
                 create_sql = (
                     f'ALTER TABLE {qualified_table} '
-                    f'ADD CONSTRAINT "{constraint_name}" PRIMARY KEY ({columns_list});'
+                    f'ADD CONSTRAINT {self._ident(constraint_name)} PRIMARY KEY ({columns_list});'
                 )
                 cursor.execute(create_sql)
                 logger.info(f"Created primary key constraint: {constraint_name}")
@@ -1517,7 +1521,7 @@ class PostgresConnector(SqlConnector):
         try:
             conn = self.get_connection()
             cursor = conn.cursor()
-            qualified_table = f'"{schema}"."{table}"'
+            qualified_table = f'{self._ident(schema)}.{self._ident(table)}'
             cursor.execute(f"ANALYZE {qualified_table};")
             conn.commit()
             logger.info(f"ANALYZE completed for {schema}.{table}")
@@ -1567,7 +1571,7 @@ class PostgresConnector(SqlConnector):
 
         conn = None
         cursor = None
-        qualified_table = f'"{schema}"."{table}"'
+        qualified_table = f'{self._ident(schema)}.{self._ident(table)}'
 
         try:
             conn = self.get_connection()
@@ -1590,9 +1594,9 @@ class PostgresConnector(SqlConnector):
                 unique = bool(d.get("unique", False))
                 index_name = _idx_name(cols, unique)
 
-                cols_sql = ", ".join(f'"{c}"' for c in cols)
+                cols_sql = ", ".join(self._ident(c) for c in cols)
                 ddl = (
-                    f'CREATE {"UNIQUE " if unique else ""}INDEX IF NOT EXISTS "{index_name}" '
+                    f'CREATE {"UNIQUE " if unique else ""}INDEX IF NOT EXISTS {self._ident(index_name)} '
                     f'ON {qualified_table} ({cols_sql});'
                 )
 
@@ -1647,7 +1651,7 @@ class PostgresConnector(SqlConnector):
 
             for idx in idx_names:
                 # index itself lives in same schema typically; DROP INDEX accepts qualified name
-                cur.execute(f'DROP INDEX IF EXISTS "{schema}"."{idx}";')
+                cur.execute(f'DROP INDEX IF EXISTS {self._ident(schema)}.{self._ident(idx)};')
                 dropped.append(idx)
 
             conn.commit()
