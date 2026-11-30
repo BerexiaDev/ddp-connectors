@@ -2,14 +2,13 @@ from setuptools import setup, find_packages
 
 setup(
     name='ddp_connectors',
-    version='0.1.1.1',
+    version='0.1.1.2',
     packages=find_packages(),
     # Add dependencies here
     install_requires=[
         "pyodbc",
         "psycopg2",
         "sqlalchemy",
-        "cx_oracle",
         "mysql-connector-python",
         "loguru",
         "jaydebeapi",  # Db2 for IBM i (JDBC via JTOpen jt400.jar)
