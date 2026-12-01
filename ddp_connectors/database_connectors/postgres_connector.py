@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 import json
 import re, psycopg2
+import psycopg2.extensions
 from datetime import datetime
 
 from loguru import logger
@@ -13,6 +14,22 @@ from ddp_connectors.database_connectors.utils.postgres_connector_utils import _b
     _build_having_clause
 from ddp_connectors.database_connectors.sql_connector_utils import cast_postgres_to_typescript, normalize_ui_column_type
 from .sql_connector_utils import safe_convert_to_string
+
+
+def _null_if_out_of_range(base):
+    def cast(value, cursor):
+        try:
+            return base(value, cursor)
+        except ValueError:  # e.g. '0001-01-01 BC' or a year above 9999: Python dates can't hold it
+            return None
+    return psycopg2.extensions.new_type(base.values, f"{base.name}_OR_NULL", cast)
+
+
+# Read on every connection instead of psycopg2's defaults, which fail the whole query.
+LENIENT_DATE_TYPES = [
+    _null_if_out_of_range(t)
+    for t in (psycopg2.extensions.PYDATE, psycopg2.extensions.PYDATETIME, psycopg2.extensions.PYDATETIMETZ)
+]
 
 
 class PostgresConnector(SqlConnector):
@@ -48,7 +65,10 @@ class PostgresConnector(SqlConnector):
         if search_path:
             conn_params["options"] = f"-c search_path={search_path}"
 
-        return psycopg2.connect(**conn_params)
+        conn = psycopg2.connect(**conn_params)
+        for date_type in LENIENT_DATE_TYPES:
+            psycopg2.extensions.register_type(date_type, conn)
+        return conn
 
     def _quote_identifier(self, identifier: str, preserve_exact: bool = False) -> str:
         normalized = (
