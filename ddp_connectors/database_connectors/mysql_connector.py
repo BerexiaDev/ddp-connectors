@@ -348,7 +348,7 @@ class MySQLConnector(SqlConnector):
 
         except Exception as exc:
             logger.error(f"Error streaming batch from MySQL table {table_name}: {exc}")
-            return
+            raise
 
         finally:
             if managed_cursor and conn:

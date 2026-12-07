@@ -255,6 +255,7 @@ class OracleConnector(SqlConnector):
             logger.info(f"Finished streaming Oracle table {qualified_table}")
         except Exception as exc:
             logger.error(f"Error streaming batch from Oracle table {table_name}: {exc}")
+            raise
         finally:
             if managed_cursor and conn:
                 managed_cursor.close()

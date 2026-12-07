@@ -185,6 +185,7 @@ class MongoConnector:
             logger.info(f"Finished streaming MongoDB collection {table_name}")
         except Exception as exc:
             logger.error(f"Error streaming batch from MongoDB collection {table_name}: {exc}")
+            raise
         finally:
             client.close()
 

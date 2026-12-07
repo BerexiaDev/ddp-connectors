@@ -179,7 +179,7 @@ class Db2iConnector(SqlConnector):
                 yield rows
         except Exception as exc:
             logger.error(f"Error streaming batch from {table_name}: {exc}")
-            return
+            raise
 
     def get_connection_schemas(self) -> List[str]:
         """

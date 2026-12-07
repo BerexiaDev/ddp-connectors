@@ -132,7 +132,7 @@ class InformixConnector(SqlConnector):
 
         except Exception as exc:
             logger.error(f"Error streaming batch from Informix table {table_name}: {exc}")
-            return
+            raise
 
     def get_connection_tables(self, schema: Optional[str] = None):
         connection = self.get_connection()
