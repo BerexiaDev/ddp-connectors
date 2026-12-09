@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5 — 2026-12-09
+
+- SQL Server: read table indexes without `STRING_AGG ... WITHIN GROUP`, which
+  needs SQL Server 2017+. Index lookup (used when a dictionary is created) now
+  works on SQL Server 2016 and older; output is unchanged (KAN-36).
+
 ## 0.2.4 — 2026-11-27
 
 - Add per-instance PostgreSQL startup `application_name` to the canonical

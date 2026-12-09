@@ -1,7 +1,7 @@
 # Release procedure
 
-The current published baseline is **ddp-connectors 0.2.4** from `main`
-(PostgreSQL startup labels, released 2026-11-27).
+The current published baseline is **ddp-connectors 0.2.5** from `main`
+(SQL Server 2016 index lookup, released 2026-12-09).
 See the [changelog](CHANGELOG.md) and the [0.2.3.1 release record](docs/RELEASE-0.2.3.1.md),
 the previous [0.2.3 release record](docs/RELEASE-0.2.3.md),
 [merge decisions](docs/PR-MERGE-20261102.md), and
