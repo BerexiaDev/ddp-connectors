@@ -356,12 +356,14 @@ class SqlServerConnector(SqlConnector):
         def _read(cur):
             schema_name, pure_table = self.resolve_schema_and_table(table_name, schema)
             schema_name = schema_name or self.schema
+            # One row per key column, so the query runs on SQL Server 2016
+            # (STRING_AGG ... WITHIN GROUP needs 2017+); columns are grouped below.
             sql = """
             SELECT
             i.name AS index_name,
             i.is_unique,
             i.is_primary_key,
-            STRING_AGG(c.name, ',') WITHIN GROUP (ORDER BY ic.key_ordinal) AS columns_csv
+            c.name AS column_name
             FROM sys.indexes i
             JOIN sys.objects o
             ON o.object_id = i.object_id
@@ -379,31 +381,32 @@ class SqlServerConnector(SqlConnector):
             AND i.type_desc IN ('CLUSTERED', 'NONCLUSTERED')
             AND ic.is_included_column = 0
             AND ic.key_ordinal > 0
-            GROUP BY i.name, i.is_unique, i.is_primary_key
-            ORDER BY i.is_primary_key DESC, i.is_unique DESC, i.name;
+            ORDER BY i.is_primary_key DESC, i.is_unique DESC, i.name, ic.key_ordinal;
             """
 
             cur.execute(sql, (schema_name, pure_table))
             rows = cur.fetchall()
 
             results: List[Dict[str, Any]] = []
+            by_name: Dict[str, Dict[str, Any]] = {}
             for r in rows:
                 idxname = r[0]
-                is_unique = bool(r[1])
-                is_primary = bool(r[2])
-                cols_csv = r[3] or ""
-                cols = [c.strip() for c in cols_csv.split(",") if c.strip()]
-                if not cols:
+                column_name = (r[3] or "").strip()
+                if not column_name:
                     continue
-
-                results.append(
-                    {
+                entry = by_name.get(idxname)
+                if entry is None:
+                    is_unique = bool(r[1])
+                    is_primary = bool(r[2])
+                    entry = {
                         "name": idxname,
                         "unique": bool(is_unique or is_primary),  # PK implies unique
                         "primary": bool(is_primary),
-                        "columns": cols,
+                        "columns": [],
                     }
-                )
+                    by_name[idxname] = entry
+                    results.append(entry)
+                entry["columns"].append(column_name)
 
             return results
 
