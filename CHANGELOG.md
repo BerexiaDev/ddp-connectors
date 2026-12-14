@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.6 — 2026-12-14
+
+- PostgreSQL: `create_schema_if_missing` and `create_table_if_missing` now re-raise
+  after the redacted log and rollback. They used to return `None` on failure, the
+  same as on success, so callers could not tell a failed datamart DDL from a created
+  table. Callers that relied on silent failures now see the error.
+- PostgreSQL: the schema name in `create_schema_if_missing` is quoted with
+  `psycopg2.sql.Identifier`.
+
 ## 0.2.5 — 2026-12-09
 
 - SQL Server: read table indexes without `STRING_AGG ... WITHIN GROUP`, which
