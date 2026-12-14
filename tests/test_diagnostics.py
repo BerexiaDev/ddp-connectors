@@ -102,7 +102,8 @@ class DiagnosticsTests(unittest.TestCase):
         connection = Mock()
         connection.cursor.return_value.execute.side_effect = RuntimeError('rejected private;pass}')
         with patch.object(connector, 'get_connection', return_value=connection):
-            connector.create_schema_if_missing('reporting')
+            with self.assertRaises(RuntimeError):
+                connector.create_schema_if_missing('reporting')
         connection.rollback.assert_called_once()
         self.assertNotIn('private;pass', ''.join(self.messages))
         self.assertEqual(len(self.events()), 1)
