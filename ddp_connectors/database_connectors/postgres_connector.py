@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 import json
 import re, psycopg2
+import psycopg2.sql
 from datetime import datetime
 
 from loguru import logger
@@ -709,23 +710,33 @@ class PostgresConnector(SqlConnector):
 
 
     def create_schema_if_missing(self, schema_name: str):
-        """Creates a schema in PostgreSQL if it doesn't exist."""
+        """Creates a schema in PostgreSQL if it doesn't exist.
+
+        The name is quoted as an identifier. Failures are logged (redacted), rolled
+        back and re-raised, so callers can tell a failed DDL from success.
+        """
         conn = self.get_connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema_name}";')
+            cursor.execute(
+                psycopg2.sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(psycopg2.sql.Identifier(schema_name))
+            )
             conn.commit()
             logger.info(f"Schema {schema_name} created or already exists.")
         except Exception as e:
             log_failure(self, "create_schema_if_missing", e, schema_name=schema_name)
             conn.rollback()
+            raise
         finally:
             cursor.close()
             conn.close()
 
             
     def create_table_if_missing(self, table_name:str, create_table_statement: str, index_table_statement:str = None):
-        """Creates a table in PostgreSQL if it doesn't exist."""
+        """Creates a table in PostgreSQL if it doesn't exist.
+
+        Failures are logged (redacted), rolled back and re-raised.
+        """
         conn = self.get_connection()
         cursor = conn.cursor()
         try:
@@ -737,6 +748,7 @@ class PostgresConnector(SqlConnector):
         except Exception as e:
             log_failure(self, "create_table_if_missing", e, table_name=table_name)
             conn.rollback()
+            raise
         finally:
             cursor.close()
             conn.close()
