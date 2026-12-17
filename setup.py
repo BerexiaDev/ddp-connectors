@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name='ddp_connectors',
-    version='0.1.1.4',
+    version='0.1.1.5',
     packages=find_packages(),
     # Add dependencies here
     install_requires=[

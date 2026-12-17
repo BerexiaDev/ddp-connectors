@@ -4,6 +4,7 @@ from datetime import datetime
 from itertools import islice
 import json
 import uuid
+from urllib.parse import quote_plus
 from loguru import logger
 from typing import Dict, Any, List, Tuple
 from pymongo import MongoClient
@@ -104,8 +105,9 @@ class MongoConnector:
         Returns a MongoClient instance.
         """
         if self.user and self.password:
-            # URL encode credentials if they contain special characters in a real-world scenario
-            uri = f"mongodb://{self.user}:{self.password}@{self.host}:{self.port}/{self.database_name}?authSource=admin"
+            # Escaped as pymongo requires: raw reserved characters break the URI and end up in its error text.
+            user, password = quote_plus(str(self.user)), quote_plus(str(self.password))
+            uri = f"mongodb://{user}:{password}@{self.host}:{self.port}/{self.database_name}?authSource=admin"
         else:
             uri = f"mongodb://{self.host}:{self.port}/{self.database_name}"
             
