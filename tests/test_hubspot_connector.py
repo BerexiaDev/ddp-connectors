@@ -30,6 +30,7 @@ class FakeHubspot:
                            prop("internal", "json")]
         self.records = {}
         self.deleted = set()  # Listed, but gone when their properties are read.
+        self.merged = {}  # Listed id -> surviving id returned when its properties are read.
         self.denied = set()
         self.failures = []
         self.requests = []
@@ -81,7 +82,8 @@ class FakeHubspot:
             return 200, {"total": len(ids), "results": []}, {}
         if parts[-2:] == ["batch", "read"]:
             assert len(body["inputs"]) <= 100
-            found = [item["id"] for item in body["inputs"] if item["id"] not in self.deleted]
+            found = [self.merged.get(item["id"], item["id"]) for item in body["inputs"]
+                     if item["id"] not in self.deleted]
             missing = len(body["inputs"]) - len(found)
             payload = {"status": "COMPLETE", "results": [
                 {"id": key, "properties": {name: self.records[key].get(name) for name in body["properties"]}}
@@ -207,6 +209,12 @@ class HubspotConnectorTests(unittest.TestCase):
         self.portal.records = {"1": {}, "2": {}, "3": {}}
         self.portal.deleted = {"2"}
         self.assertEqual([row["hs_object_id"] for row in self.rows()], [1, 3])
+
+    def test_record_merged_during_the_sync_is_read_once(self):
+        self.portal.records = {str(key): {} for key in range(1, 151)}
+        self.portal.merged = {"2": "3", "4": "150"}  # Survivor on the same page, then on a later one.
+        self.assertEqual([row["hs_object_id"] for row in self.rows()],
+                         [key for key in range(1, 151) if key not in (2, 4)])
 
     def test_transient_failure_in_the_middle_of_a_stream_is_retried_without_duplicates(self):
         self.portal.records = {str(key): {} for key in range(1, 301)}

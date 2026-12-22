@@ -280,7 +280,10 @@ class HubspotConnector(RetryPolicy):
                 for error in body.get("errors") or []:
                     if error.get("category") != "OBJECT_NOT_FOUND":
                         raise HubspotError(207, error.get("message") or "batch read failed")
-                yield body["results"]
+                # An id merged between both calls returns the surviving record, which is
+                # listed under its own id: keep each requested record once.
+                found = {record["id"]: record for record in body["results"]}
+                yield [found[record_id] for record_id in ids if record_id in found]
             following = ((page.get("paging") or {}).get("next") or {}).get("after")
             if following is None:
                 return

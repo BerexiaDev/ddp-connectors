@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.7 — unreleased
+## 0.2.7 — 2026-12-22
 
 - Add a read-only `hubspot` source. Contacts, companies, deals and tickets are
   exposed as tables and their properties as typed columns, through the same
