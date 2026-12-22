@@ -8,7 +8,7 @@ A unified Python database abstraction layer that provides a consistent interface
 
 DeepKube Connectors provides factory entries for **PostgreSQL**, **SQL Server**,
 **IBM Informix**, **Oracle**, **MySQL**, **MongoDB**, **Db2 for IBM i**, and
-read-only **SFTP**. Database capabilities vary by engine; SFTP uses the separate
+read-only **HubSpot** and **SFTP**. Database capabilities vary by engine; SFTP uses the separate
 file contract documented below.
 
 The library is designed around these core goals:
@@ -27,7 +27,7 @@ The library is designed around these core goals:
 
 Use `ConnectorFactory().create_connector(type, settings)` with one of
 `postgres`, `sqlserver`, `informix`, `oracle`, `mysql`, `mongo`, `db2i`,
-or `sftp`. Existing settings, constructor arguments and return types are preserved.
+`hubspot`, or `sftp`. Existing settings, constructor arguments and return types are preserved.
 
 ### PostgreSQL session labels (0.2.4)
 
@@ -102,6 +102,29 @@ Each connector handles the dialect differences internally — pagination syntax,
 - **Catalog Discovery:** Reads table/column/key metadata from the `QSYS2` system catalog views (`SYSTABLES`, `SYSCOLUMNS`, `SYSCST`, `SYSKEYCST`, `SYSINDEXES`, `SYSKEYS`)
 - **Type Mapping:** Translates Db2-for-i `DATA_TYPE` names to both TypeScript and PostgreSQL types
 - **Runtime requirement:** A JVM must be available (the service images already install Java)
+
+---
+
+## Read-only HubSpot source
+
+```python
+connector = ConnectorFactory().create_connector("hubspot", {"secret": access_token})
+connector.get_connection_tables()  # contacts, companies, deals, tickets
+```
+
+- **Access:** a HubSpot access token with the read scope of each object to sync:
+  `crm.objects.contacts.read`, `crm.objects.companies.read`, `crm.objects.deals.read`, `tickets`.
+- **API version:** `2026-09` (`API_VERSION`). HubSpot supports a dated version for 18 months.
+- **Rows:** `hs_object_id` is the primary key. Every active property is a column, including
+  hidden and calculated ones. Archived records are not returned.
+- **Types:** `number` is NUMERIC, `date` is DATE, `datetime` is TIMESTAMP in UTC, `bool` is BOOLEAN
+  and everything else is TEXT. A value that does not match its property type is stored as NULL,
+  and a warning reports how many there were for each column.
+- **Names:** a property name longer than 63 bytes is shortened with a hash suffix.
+- **Failures:** each request is retried on its own for rate limits and outages, so a long stream
+  resumes at the failed page. An exhausted daily quota fails immediately.
+- **Not supported:** incremental and log replay, partitioning, associations and custom objects.
+  `full_sync_only` lets a service reject the first two.
 
 ---
 

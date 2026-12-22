@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ddp-connectors"
-version = "0.2.6"
-description = "Canonical DeepKube database and read-only file connectors"
+version = "0.2.7"
+description = "Canonical DeepKube database, read-only file and API connectors"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -29,6 +29,7 @@ dependencies = [
     "JayDeBeApi>=1.2.3,<2",
     "JPype1>=1.5,<2",
     "paramiko>=3.4,<5",
+    "requests>=2.24,<3",
 ]
 
 [tool.setuptools.packages.find]

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.7 — unreleased
+
+- Add a read-only `hubspot` source. Contacts, companies, deals and tickets are
+  exposed as tables and their properties as typed columns, through the same
+  methods as the other full-sync sources. New runtime dependency: `requests`.
+- PostgreSQL: `ensure_columns_exist` adds an explicit `NUMERIC` column as
+  `NUMERIC`, as `build_create_table_statement` does, instead of `DOUBLE PRECISION`.
+
 ## 0.2.6 — 2026-12-14
 
 - PostgreSQL: `create_schema_if_missing` and `create_table_if_missing` now re-raise

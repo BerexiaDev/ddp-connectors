@@ -795,6 +795,7 @@ class PostgresConnector(SqlConnector):
             "jsonb",
             "bytea",
             "uuid",
+            "numeric",
         }
         generic_source_types = {
             "string",

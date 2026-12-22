@@ -23,6 +23,10 @@ class ConnectorFactory():
             from ddp_connectors.file_connectors.sftp_connector import SftpConnector
             return SftpConnector.from_settings(connector_settings)
 
+        if connector_type == 'hubspot':
+            from ddp_connectors.api_connectors.hubspot_connector import HubspotConnector
+            return HubspotConnector(connector_settings.get("secret"))
+
         if connector_type == 'sqlserver':
             from ddp_connectors.database_connectors.sql_server_connector import SqlServerConnector
             connector = SqlServerConnector(connector_settings["host"], connector_settings["user"],
