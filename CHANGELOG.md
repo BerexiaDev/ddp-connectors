@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.8 — 2026-12-24
+
+- Db2 for IBM i: every read method accepts `schema`, like the other SQL connectors.
+  Counting rows and reading indexes failed since the services started passing it.
+- Db2 for IBM i: nullable columns stay nullable. The catalog reports `Y`/`N`, which
+  the table builder read as `NOT NULL`.
+- Db2 for IBM i: values are exact native Python objects. Fractional seconds, large
+  decimals, binary and large text values were wrong or unusable, and date, datetime
+  and `Decimal` query parameters failed.
+- Db2 for IBM i: text tagged CCSID 65535 is decoded, dates no longer depend on the
+  job's two-digit-year format, and NUL characters are removed from text because
+  PostgreSQL cannot store them.
+- Db2 for IBM i: library and table names are matched in upper case everywhere.
+  `VARG` and `VARBIN`, the catalog names of VARGRAPHIC and VARBINARY, are mapped.
+
 ## 0.2.7 — 2026-12-22
 
 - Add a read-only `hubspot` source. Contacts, companies, deals and tickets are

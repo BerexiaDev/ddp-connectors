@@ -97,10 +97,11 @@ Each connector handles the dialect differences internally — pagination syntax,
 ### Db2 for IBM i
 
 - **Driver:** `jaydebeapi` with the open-source **JTOpen JDBC driver** (`jt400.jar`) — Db2 for i / Db2/400 on IBM i / AS400. Chosen over the IBM i Access ODBC Driver because `jt400.jar` is freely downloadable (Maven Central / SourceForge) and **not** subject to US export-control gating.
-- **Connection:** JDBC URL `jdbc:as400://<host>/<database>`; the "schema" is an IBM i *library* (passed as the `libraries` URL property). The `jt400.jar` path is read from the `JT400_JAR` env var (set in the service Dockerfiles).
+- **Connection:** JDBC URL `jdbc:as400://<host>;libraries=<library>`; the "schema" is an IBM i *library*, and `database` is used as the library when no schema is set. Names are matched in upper case. The optional port is the database host server port (8471, or 9471 with TLS), only needed when the port mapper (449) is not reachable. The `jt400.jar` path is read from the `JT400_JAR` env var (set in the service Dockerfiles).
 - **Pagination:** `OFFSET...FETCH FIRST` syntax
 - **Catalog Discovery:** Reads table/column/key metadata from the `QSYS2` system catalog views (`SYSTABLES`, `SYSCOLUMNS`, `SYSCST`, `SYSKEYCST`, `SYSINDEXES`, `SYSKEYS`)
 - **Type Mapping:** Translates Db2-for-i `DATA_TYPE` names to both TypeScript and PostgreSQL types
+- **Values:** `jdbc_types.py` converts JDBC values to exact Python `datetime`, `date`, `Decimal`, `int`, `str` and `bytes`, and binds the same types as query parameters. CCSID 65535 text is decoded, and NUL characters are removed because PostgreSQL text cannot store them.
 - **Runtime requirement:** A JVM must be available (the service images already install Java)
 
 ---

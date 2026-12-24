@@ -37,6 +37,8 @@ class Db2iConnector(SqlConnector):
     """
 
     supports_owned_read_cursor = True
+    # Names are matched upper-case, so callers may pass "prodlib" for PRODLIB.
+    folds_identifiers = True
     _is_retryable_connection_error = staticmethod(jdbc_connection_error)
 
     def __init__(self, host, user, password, port, database, schema=None):
@@ -44,6 +46,14 @@ class Db2iConnector(SqlConnector):
         self.driver = "jt400"
         # On Db2 for i the "schema" is a library (collection). Optional.
         self.schema = schema
+
+    @property
+    def schema(self) -> Optional[str]:
+        return self._schema
+
+    @schema.setter
+    def schema(self, value: Optional[str]) -> None:
+        self._schema = (value or "").strip().upper() or None
 
     # ------------------------------------------------------------------ helpers
     def _jt400_jar_path(self) -> str:
@@ -77,6 +87,13 @@ class Db2iConnector(SqlConnector):
             return lib.strip().upper(), pure.strip().upper()
         return self._lib(schema), raw.upper()
 
+    def get_default_schema(self) -> Optional[str]:
+        return self._lib() or None
+
+    def resolve_schema_and_table(self, table_name: str, schema: Optional[str] = None) -> Tuple[Optional[str], str]:
+        lib, table = self._split_schema_table(table_name, schema)
+        return lib or None, table
+
     def _qualify(self, table_name: str, schema: Optional[str] = None) -> str:
         """Qualify a table name as "LIB"."TABLE", upper-casing both parts for IBM i."""
         if not table_name:
@@ -93,23 +110,28 @@ class Db2iConnector(SqlConnector):
         """Returns a DB-API 2.0 connection backed by the JTOpen JDBC driver."""
         # Lazy import: keeps this module importable (and the factory working for the
         # other connectors) even when jaydebeapi/JPype1 are not installed.
-        import jaydebeapi
+        from .jdbc_types import connect
 
         # Build the JDBC URL in the same shape DBeaver uses for Db2 for i:
         #   jdbc:as400://<host>;libraries=<lib>;prompt=false
         # The host alone identifies the IBM i system; there is no "/<database>" path
         # segment. The library is passed via the `libraries` property.
-        props = ["prompt=false"]
+        # - translate binary: text columns tagged CCSID 65535 are very common on
+        #   IBM i and would otherwise be returned as raw EBCDIC bytes.
+        # - date/time format: the job default can use two-digit years, which cannot
+        #   represent dates outside 1940-2039.
+        props = ["prompt=false", "translate binary=true", "date format=iso", "time format=iso"]
         lib = self._lib()
         if lib:
             props.append(f"libraries={lib}")
         if self.port:
-            # Optional: override the default DRDA port (446) only if one is given.
+            # Optional: a fixed database host server port, for example behind a
+            # firewall. By default the driver asks the system's port mapper.
             props.append(f"portNumber={self.port}")
 
         url = f"jdbc:as400://{self.host};" + ";".join(props)
 
-        return jaydebeapi.connect(
+        return connect(
             _JT400_DRIVER_CLASS,
             url,
             [self.user, self.password],
@@ -130,9 +152,12 @@ class Db2iConnector(SqlConnector):
             record_ping_failure(self, error)
             return False
 
-    def extract_data_batch(self, table_name: str, offset: int = 0, limit: int = 100) -> List[dict]:
+    def extract_data_batch(self, table_name: str, offset: int = 0, limit: int = 100, filters=None,
+                           schema: Optional[str] = None) -> List[dict]:
+        if filters:
+            raise ValueError("Filters are not supported on Db2 for IBM i sources")
         query = (
-            f"SELECT * FROM {self._qualify(table_name)} "
+            f"SELECT * FROM {self._qualify(table_name, schema)} "
             f"OFFSET {offset} ROWS "
             f"FETCH FIRST {limit} ROWS ONLY"
         )
@@ -147,20 +172,21 @@ class Db2iConnector(SqlConnector):
 
         return self._run_read_with_retry("extract_data_batch", _read)
 
-    def fetch_batch(self, cursor, table_name: str, offset: int, limit: int = 100):
+    def fetch_batch(self, cursor, table_name: str, offset: int, batch_size: int = 100,
+                    schema: Optional[str] = None, **kwargs):
         def _read(cursor):
             query = (
-                f"SELECT * FROM {self._qualify(table_name)} "
-                f"OFFSET {offset} ROWS FETCH FIRST {limit} ROWS ONLY"
+                f"SELECT * FROM {self._qualify(table_name, schema)} "
+                f"OFFSET {offset} ROWS FETCH FIRST {batch_size} ROWS ONLY"
             )
             cursor.execute(query)
             return cursor.fetchall()
 
         return self._run_read_with_retry("fetch_batch", _read, cursor=cursor)
 
-    def stream_batch(self, cursor, table_name: str, batch_size: int = 10_000):
+    def stream_batch(self, cursor, table_name: str, batch_size: int = 10_000, schema: Optional[str] = None):
         """Stream on owned or borrowed handles; reconnect only before yielding rows."""
-        qualified_table = self._qualify(table_name)
+        qualified_table = self._qualify(table_name, schema)
         def _stream(active_cursor):
             active_cursor.execute(f"SELECT * FROM {qualified_table}")
             while True:
@@ -235,23 +261,25 @@ class Db2iConnector(SqlConnector):
 
         return self._run_read_with_retry("get_connection_columns", _read)
 
-    def count_table_rows(self, table_name: str) -> int:
+    def count_table_rows(self, table_name: str, schema: Optional[str] = None, filters=None) -> int:
         def _read(cursor):
-            cursor.execute(f"SELECT COUNT(*) FROM {self._qualify(table_name)}")
+            resolved_schema, _ = self.coerce_schema_and_filters(schema, filters)
+            cursor.execute(f"SELECT COUNT(*) FROM {self._qualify(table_name, resolved_schema)}")
             count_result = cursor.fetchone()
             return int(count_result[0]) if count_result else 0
 
         return self._run_read_with_retry("count_table_rows", _read)
 
-    def get_min_max_date(self, table_name: str, column_name: str):
+    def get_min_max_date(self, table_name: str, column_name: str, schema: Optional[str] = None):
         """
         Returns (min_value, max_value) for a DATE/TIMESTAMP column in Db2 for i.
         """
         def _read(cur):
+            column = '"' + column_name.replace('"', '""') + '"'
             sql = (
-                f'SELECT MIN("{column_name}") AS min_val, MAX("{column_name}") AS max_val '
-                f"FROM {self._qualify(table_name)} "
-                f'WHERE "{column_name}" IS NOT NULL'
+                f"SELECT MIN({column}) AS min_val, MAX({column}) AS max_val "
+                f"FROM {self._qualify(table_name, schema)} "
+                f"WHERE {column} IS NOT NULL"
             )
             cur.execute(sql)
             row = cur.fetchone()
@@ -319,7 +347,8 @@ class Db2iConnector(SqlConnector):
                     "name": col[1].strip() if col[1] else col[1],
                     "type": cast_db2i_to_postgresql_type(col[2]),
                     "length": col[3],
-                    "nullable": col[4],
+                    # QSYS2 uses Y/N; the table builder expects YES/NO.
+                    "nullable": "YES" if str(col[4]).strip().upper() in ("Y", "YES") else "NO",
                     "primary_key": col[5],
                     "foreign_key": col[6],
                     "is_index": col[7],
@@ -338,11 +367,14 @@ class Db2iConnector(SqlConnector):
         log_table: str,
         since_ts: datetime,
         batch_size: int = 10_000,
+        schema: Optional[str] = None,
     ):
         # Keep only the latest log row per primary key, like the SQL Server connector.
         def _stream(cursor):
-            partition_expr = ", ".join(primary_keys)
-            order_by_final = ", ".join(primary_keys)
+            keys = self.normalize_primary_keys(primary_keys)
+            if not keys:
+                raise ValueError("fetch_deltas requires at least one primary key column.")
+            partition_expr = order_by_final = ", ".join(keys)
             sql = f"""
                 SELECT *
                 FROM (
@@ -351,7 +383,7 @@ class Db2iConnector(SqlConnector):
                             PARTITION BY {partition_expr}
                             ORDER BY Date_operation DESC
                         ) AS rn
-                    FROM {self._qualify(log_table)} t
+                    FROM {self._qualify(log_table, schema)} t
                     WHERE Date_operation > ?
                 ) AS ranked
                 WHERE rn = 1
@@ -392,20 +424,15 @@ class Db2iConnector(SqlConnector):
             cursor.close()
             conn.close()
 
-    def get_table_indexes(self, table_name: str) -> List[Dict[str, Any]]:
+    def get_table_indexes(self, table_name: str, schema: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         Return index/key definitions for a Db2-for-i table from the QSYS2 catalog.
 
         Accepts "table" or "schema.table". Unique/primary-key constraints come from
         SYSCST + SYSKEYCST; plain indexes come from SYSINDEXES + SYSKEYS.
         """
-        def _split_schema_table(t: str) -> Tuple[str, str]:
-            t = (t or "").strip().replace('"', "")
-            if "." in t:
-                s, tb = t.split(".", 1)
-                return s.strip().upper(), tb.strip()
-            return self._lib(), t.strip()
-        schema_name, pure_table = _split_schema_table(table_name)
+        schema_name, pure_table = self._split_schema_table(table_name, schema)
+
         def _read(cur):
             results: List[Dict[str, Any]] = []
             cst_sql = """

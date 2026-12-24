@@ -329,6 +329,7 @@ def cast_db2i_to_typescript_types(sql_type: str) -> str:
         "CLOB": "string",
         "GRAPHIC": "string",
         "VARGRAPHIC": "string",
+        "VARG": "string",  # catalog spelling of VARGRAPHIC
         "DBCLOB": "string",
         "NCHAR": "string",
         "NVARCHAR": "string",
@@ -339,6 +340,7 @@ def cast_db2i_to_typescript_types(sql_type: str) -> str:
         # binary / blob
         "BINARY": "string",
         "VARBINARY": "string",
+        "VARBIN": "string",  # catalog spelling of VARBINARY
         "BLOB": "string",
         "DATALINK": "string",
 
@@ -377,6 +379,7 @@ def cast_db2i_to_postgresql_type(db2i_type: str) -> str:
         "CLOB": "TEXT",
         "GRAPHIC": "CHAR",
         "VARGRAPHIC": "VARCHAR",
+        "VARG": "VARCHAR",
         "DBCLOB": "TEXT",
         "NCHAR": "CHAR",
         "NVARCHAR": "VARCHAR",
@@ -387,6 +390,7 @@ def cast_db2i_to_postgresql_type(db2i_type: str) -> str:
         # Binary / BLOB
         "BINARY": "BYTEA",
         "VARBINARY": "BYTEA",
+        "VARBIN": "BYTEA",
         "BLOB": "BYTEA",
         "DATALINK": "TEXT",
 
